@@ -5,10 +5,12 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"KoBank/internal/api"
 	"KoBank/internal/database"
+	"KoBank/internal/paystack"
 )
 
 func main() {
@@ -30,7 +32,16 @@ func main() {
 		log.Fatal(err)
 	}
 
-	handler, err := api.New(db)
+	var gateway api.Gateway // stays nil without a key
+	if key := os.Getenv("PAYSTACK_SECRET_KEY"); key != "" {
+		// Learning project: refuse to run with a key that moves real money.
+		if !strings.HasPrefix(key, "sk_test_") {
+			log.Fatal("PAYSTACK_SECRET_KEY must be a test key")
+		}
+		gateway = paystack.New(key)
+	}
+
+	handler, err := api.NewWithPayments(db, gateway, os.Getenv("PAYSTACK_WEBHOOK_SECRET"))
 	if err != nil {
 		log.Fatal(err)
 	}

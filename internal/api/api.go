@@ -17,15 +17,23 @@ import (
 type server struct {
 	db        *sql.DB
 	dummyHash string // checked when the email is unknown
+
+	gateway       Gateway // nil when payments are switched off
+	webhookSecret string
 }
 
-// New returns the router with every endpoint.
+// New returns the router without the payment endpoints.
 func New(db *sql.DB) (http.Handler, error) {
+	return NewWithPayments(db, nil, "")
+}
+
+// NewWithPayments adds deposits. An empty webhookSecret leaves the webhook off.
+func NewWithPayments(db *sql.DB, gateway Gateway, webhookSecret string) (http.Handler, error) {
 	dummy, err := hashPassword("not a real password")
 	if err != nil {
 		return nil, err
 	}
-	s := &server{db: db, dummyHash: dummy}
+	s := &server{db: db, dummyHash: dummy, gateway: gateway, webhookSecret: webhookSecret}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.health)
@@ -37,6 +45,13 @@ func New(db *sql.DB) (http.Handler, error) {
 	mux.HandleFunc("GET /savings", s.requireUser(s.listGoals))
 	mux.HandleFunc("POST /savings/{id}/deposit", s.requireUser(s.deposit))
 	mux.HandleFunc("POST /savings/{id}/withdraw", s.requireUser(s.withdraw))
+	if gateway != nil {
+		mux.HandleFunc("POST /deposits", s.requireUser(s.startDeposit))
+		mux.HandleFunc("POST /deposits/{reference}/verify", s.requireUser(s.verifyDeposit))
+		if webhookSecret != "" {
+			mux.HandleFunc("POST /webhooks/paystack", s.paystackWebhook)
+		}
+	}
 	return mux, nil
 }
 
