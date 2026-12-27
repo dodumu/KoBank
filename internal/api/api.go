@@ -33,6 +33,10 @@ func New(db *sql.DB) (http.Handler, error) {
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("GET /wallets", s.requireUser(s.wallets))
 	mux.HandleFunc("POST /transfers", s.requireUser(s.transfer))
+	mux.HandleFunc("POST /savings", s.requireUser(s.createGoal))
+	mux.HandleFunc("GET /savings", s.requireUser(s.listGoals))
+	mux.HandleFunc("POST /savings/{id}/deposit", s.requireUser(s.deposit))
+	mux.HandleFunc("POST /savings/{id}/withdraw", s.requireUser(s.withdraw))
 	return mux, nil
 }
 

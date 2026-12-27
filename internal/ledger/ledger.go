@@ -23,6 +23,7 @@ var (
 	ErrInvalid           = errors.New("invalid transaction")
 	ErrUnbalanced        = errors.New("entries do not add up to zero")
 	ErrInsufficientFunds = errors.New("insufficient funds")
+	ErrLocked            = errors.New("savings are locked until the unlock date")
 	ErrKeyReused         = errors.New("idempotency key already used for a different request")
 )
 
@@ -88,14 +89,22 @@ func Post(ctx context.Context, db *sql.DB, kind, key string, entries []Entry) (i
 	totals := map[string]int64{} // currency -> sum
 	for _, e := range sorted {
 		var currency string
+		var locked bool
 		err := tx.QueryRowContext(ctx,
-			`UPDATE accounts SET balance = balance + $1 WHERE id = $2 RETURNING currency`,
-			e.Amount, e.AccountID).Scan(&currency)
+			`UPDATE accounts SET balance = balance + $1 WHERE id = $2
+			 RETURNING currency, EXISTS (
+			     SELECT 1 FROM savings_goals g
+			     WHERE g.account_id = accounts.id AND g.unlock_at > now())`,
+			e.Amount, e.AccountID).Scan(&currency, &locked)
 		if isCheckViolation(err) {
 			return 0, ErrInsufficientFunds
 		}
 		if err != nil {
 			return 0, fmt.Errorf("update account %d: %w", e.AccountID, err)
+		}
+		// Money may go into locked savings, but not out.
+		if locked && e.Amount < 0 {
+			return 0, ErrLocked
 		}
 		totals[currency] += e.Amount
 
